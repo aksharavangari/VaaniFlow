@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VaaniFlow — Telugu Text to Speech</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>VaaniFlow</h1>
+      <p class="subtitle">Give Every Text a Voice — Vachik Spanda Telugu 5M</p>
+    </header>
+
+    <section class="card">
+      <label for="language">Language</label>
+      <select id="language">
+        <option value="telugu" selected>Telugu</option>
+        <option value="hindi">Hindi</option>
+        <option value="english" disabled>English (Coming soon)</option>
+      </select>
+
+      <label for="text">Text</label>
+      <p class="helper" id="textHelper">Use Telugu script. Write numbers, dates and amounts as Telugu words.</p>
+      <textarea id="text" rows="6" placeholder="తెలుగులో వచనాన్ని ఇక్కడ నమోదు చేయండి..."></textarea>
+
+      <button id="generate" type="button">Generate Speech</button>
+
+      <div id="status" class="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <h2>Audio Player</h2>
+      <audio id="player" controls></audio>
+      <a id="download" class="download" href="#" download="vaaniflow.wav" hidden>Download WAV</a>
+    </section>
+
+    <footer>
+      <p>Telugu and Hindi Spanda 5M models run locally on the official ONNX graphs (CPU).</p>
+      <p>English will be enabled after its model is integrated and verified.</p>
+    </footer>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
