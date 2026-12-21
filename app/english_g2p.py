@@ -46,10 +46,155 @@ PUNCT_MAP = {
 }
 
 
+# Characters that are safe to pass through to espeak-ng after normalization.
+# espeak-ng already pronounces digits, "&", "%", "@", "$" etc. correctly; we
+# expand the ambiguous ones explicitly below and accept the rest verbatim.
+ALLOWED_SYMBOLS = frozenset("&%@+$#=/:;°\"'()-")
+
+# Abbreviations espeak-ng renders poorly in isolation.  Each maps to a phrase
+# with unambiguous pronunciation.  Case-insensitive, word-boundary matched.
+ABBREVIATION_MAP = {
+    "i.e.": "that is",
+    "e.g.": "for example",
+    "vs.": "versus",
+    "approx.": "approximately",
+    "no.": "number",
+    "prof.": "professor",
+    "sr.": "senior",
+    "jr.": "junior",
+    "dept.": "department",
+    "govt.": "government",
+    "inc.": "incorporated",
+    "ltd.": "limited",
+    "co.": "company",
+    "est.": "established",
+    "min.": "minimum",
+    "max.": "maximum",
+    "fig.": "figure",
+}
+
+SYMBOL_MAP = {
+    "&": " and ",
+    "%": " percent ",
+    "@": " at ",
+    "+": " plus ",
+    "#": " number ",
+    "$": " dollars ",
+    "°": " degrees ",
+    "=": " equals ",
+}
+
+_ONES = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen",
+]
+_TENS = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+    "eighty", "ninety",
+]
+_ORDINAL_OVERRIDES = {
+    "one": "first", "two": "second", "three": "third", "four": "fourth",
+    "five": "fifth", "six": "sixth", "seven": "seventh", "eight": "eighth",
+    "nine": "ninth", "ten": "tenth", "eleven": "eleventh", "twelve": "twelfth",
+}
+_SCALES = ((1_000_000_000, "billion"), (1_000_000, "million"), (1_000, "thousand"))
+
+
+def _under_thousand(value: int) -> str:
+    words: List[str] = []
+    if value >= 100:
+        words.append(f"{_ONES[value // 100]} hundred")
+        value %= 100
+    if value >= 20:
+        words.append(_TENS[value // 10])
+        if value % 10:
+            words.append(_ONES[value % 10])
+    elif value > 0 or not words:
+        words.append(_ONES[value])
+    return " ".join(words)
+
+
+def _integer_to_words(value: int) -> str:
+    if value == 0:
+        return "zero"
+    words: List[str] = []
+    for scale, name in _SCALES:
+        if value >= scale:
+            words.append(f"{_under_thousand(value // scale)} {name}")
+            value %= scale
+    if value > 0 or not words:
+        words.append(_under_thousand(value))
+    return " ".join(words)
+
+
+def _ordinal_to_words(value: int) -> str:
+    words = _integer_to_words(value).split()
+    last = words[-1]
+    if last in _ORDINAL_OVERRIDES:
+        words[-1] = _ORDINAL_OVERRIDES[last]
+    elif last in ("hundred", "thousand", "million", "billion"):
+        words.append("th")
+    else:
+        words.append("th")
+    return " ".join(words)
+
+
+def _number_text_to_words(token: str) -> str:
+    sign = ""
+    if token.startswith("-"):
+        sign = "minus "
+        token = token[1:]
+    parts = token.split(".")
+    if len(parts) == 1:
+        return f"{sign}{_integer_to_words(int(parts[0]))}"
+    integer, fraction = parts
+    digit_words = " ".join(_ONES[int(ch)] for ch in fraction)
+    return f"{sign}{_integer_to_words(int(integer))} point {digit_words}"
+
+
+def _expand_number(match: "re.Match[str]") -> str:
+    return _number_text_to_words(match.group(0))
+
+
+def _expand_tokens(text: str) -> str:
+    """Expand numbers, ordinals, times and ambiguous abbreviations to words."""
+
+    def ordinal(match: "re.Match[str]") -> str:
+        return _ordinal_to_words(int(match.group(1)))
+
+    def time_of_day(match: "re.Match[str]") -> str:
+        hour, minute = int(match.group(1)), int(match.group(2))
+        return f"{_integer_to_words(hour)} {_integer_to_words(minute)}"
+
+    # Times and currency first so their values are not split into two numbers.
+    def currency(match: "re.Match[str]") -> str:
+        return f"{_number_text_to_words(match.group(1))} dollars"
+
+    text = re.sub(r"\$(\d+(?:\.\d+)?)", currency, text)
+    text = re.sub(r"\b(\d{1,2}):(\d{2})\b", time_of_day, text)
+    text = re.sub(r"\b(\d+)(st|nd|rd|th)\b", ordinal, text, flags=re.IGNORECASE)
+    text = re.sub(r"-?\d+(?:\.\d+)+", _expand_number, text)
+    text = re.sub(r"-?\d+", _expand_number, text)
+
+    for abbreviation, expansion in ABBREVIATION_MAP.items():
+        text = re.sub(
+            rf"\b{re.escape(abbreviation)}(?=\s|$|[,.!?])",
+            expansion,
+            text,
+            flags=re.IGNORECASE,
+        )
+
+    for symbol, expansion in SYMBOL_MAP.items():
+        text = text.replace(symbol, expansion)
+    return text
+
+
 def normalize_english_text(text: str) -> str:
     text = text.replace("\u200c", "").replace("\u200d", "")
     text = text.replace(""", '"').replace(""", '"').replace("'", "'").replace("'", "'")
     text = text.replace("–", "-").replace("—", "-")
+    text = _expand_tokens(text)
     text = re.sub(r"\s+", " ", text).strip()
     return unicodedata.normalize("NFC", text)
 
@@ -59,15 +204,13 @@ def validate_english_text(text: str, max_chars: int = 500) -> None:
         raise ValueError("Please enter English text.")
     if len(text) > max_chars:
         raise ValueError(f"Text is too long. Maximum {max_chars} characters.")
-    if DIGIT_RE.search(text):
-        raise ValueError("Digits are not supported in this phase. Please write numbers in words.")
-    # allow common punctuation, spaces, and latin letters
+    # Digits and common symbols are normalized to spoken words before synthesis.
     for ch in text:
         if ch.isspace():
             continue
-        if ch in PUNCT_MAP:
+        if ch in PUNCT_MAP or ch in ALLOWED_SYMBOLS:
             continue
-        if LATIN_RE.match(ch):
+        if LATIN_RE.match(ch) or ch.isdigit():
             continue
         cat = unicodedata.category(ch)
         if cat.startswith("Z"):
@@ -138,7 +281,7 @@ IPA_MAP = [
     ("r", "en_ɹ"),
     ("ð", "en_ð"),
     ("θ", "en_θ"),
-    ("ʒ", "sh"),  # approximate if en_ʒ not ideal
+    ("ʒ", "en_ʒ"),
     ("ʃ", "sh"),
     ("ŋ", "ng"),
     ("ɡ", "g"),
@@ -179,7 +322,7 @@ def _map_ipa_to_phones(ipa: str) -> List[str]:
     s = ipa
     # remove length marks and tie bars we don't model
     s = s.replace("ː", "").replace("ˑ", "").replace("͡", "").replace("̩", "").replace("̥", "")
-    s = s.replace("ɾ", "t")  # flap approximation
+    s = s.replace("ɾ", "d")  # American tap/flap is closer to a quick /d/
     while i < len(s):
         ch = s[i]
         if ch in "\u200b\u200c\u200d":

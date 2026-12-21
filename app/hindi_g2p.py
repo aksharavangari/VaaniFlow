@@ -38,6 +38,7 @@ HINDI_START = 0x0900
 HINDI_END = 0x097F
 
 # Devanagari independent vowels and their phones in the official Hindi inventory.
+# Vowel phone mappings match the official Viswam ``vachik`` Devanagari table.
 INDEPENDENT_VOWELS: Dict[str, Tuple[str, ...]] = {
     "\u0905": ("a",),      # अ
     "\u0906": ("aa",),     # आ
@@ -45,12 +46,14 @@ INDEPENDENT_VOWELS: Dict[str, Tuple[str, ...]] = {
     "\u0908": ("ii",),     # ई
     "\u0909": ("u",),      # उ
     "\u090a": ("uu",),     # ऊ
-    "\u090b": ("rr",),     # ऋ
-    "\u090f": ("e",),      # ए
-    "\u0910": ("ai",),     # ऐ
+    "\u090b": ("r", "i"),  # ऋ
+    "\u090d": ("ae",),     # ऍ
+    "\u090e": ("e",),      # ऎ
+    "\u090f": ("ee",),     # ए
+    "\u0910": ("ae",),     # ऐ
     "\u0912": ("o",),      # ऒ
-    "\u0913": ("o",),      # ओ
-    "\u0914": ("au",),     # औ
+    "\u0913": ("oo",),     # ओ
+    "\u0914": ("ao",),     # औ
 }
 
 # Devanagari vowel signs (matras) and the phones they produce.
@@ -60,13 +63,15 @@ VOWEL_SIGNS: Dict[str, Tuple[str, ...]] = {
     "\u0940": ("ii",),     # ी
     "\u0941": ("u",),      # ु
     "\u0942": ("uu",),     # ू
-    "\u0943": ("rr",),     # ृ
+    "\u0943": ("r", "i"),  # ृ
     "\u0945": ("ae",),     # ॅ
-    "\u0947": ("e",),      # े
-    "\u0948": ("ai",),     # ै
-    "\u0949": ("o",),      # ॉ
-    "\u094b": ("o",),      # ो
-    "\u094c": ("au",),     # ौ
+    "\u0946": ("e",),      # ॆ
+    "\u0947": ("ee",),     # े
+    "\u0948": ("ae",),     # ै
+    "\u0949": ("ao",),     # ॉ
+    "\u094a": ("o",),      # ॊ
+    "\u094b": ("oo",),     # ो
+    "\u094c": ("ao",),     # ौ
 }
 
 # Devanagari consonants. The base form carries the inherent vowel ``a`` unless a
@@ -77,7 +82,7 @@ CONSONANTS: Dict[str, Tuple[str, ...]] = {
     "\u0917": ("g",),      # ग
     "\u0918": ("gh",),     # घ
     "\u0919": ("ng",),     # ङ
-    "\u091a": ("ch",),     # च
+    "\u091a": ("c",),      # च
     "\u091b": ("ch",),     # छ
     "\u091c": ("j",),      # ज
     "\u091d": ("jh",),     # झ
@@ -107,6 +112,15 @@ CONSONANTS: Dict[str, Tuple[str, ...]] = {
     "\u0938": ("s",),      # स
     "\u0939": ("h",),      # ह
     "\u0931": ("rx",),     # ऱ
+    # Precomposed nukta forms (accepted if present; decomposed base+NUKTA also handled).
+    "\u0958": ("q",),      # क़
+    "\u0959": ("x",),      # ख़
+    "\u095a": ("gq",),     # ग़
+    "\u095b": ("z",),      # ज़
+    "\u095c": ("rr",),     # ड़
+    "\u095d": ("rrh",),    # ढ़
+    "\u095e": ("f",),      # फ़
+    "\u095f": ("y",),      # य़
 }
 
 # Short aliases used across the module.
@@ -114,43 +128,16 @@ HINDI_INDEPENDENT_VOWELS = INDEPENDENT_VOWELS
 HINDI_VOWEL_SIGNS = VOWEL_SIGNS
 HINDI_CONSONANTS = CONSONANTS
 
-# Devanagari nukta combinations used for loanword sounds. These targets are part
-# of the official phone inventory; the exact mapping is an implementation assumption.
+# Devanagari nukta combinations. Mapping matches official Vachik DEV_NUKTA.
 NUKTA_MAP: Dict[str, Tuple[str, ...]] = {
     "\u0915": ("q",),      # क़
     "\u0916": ("x",),      # ख़
     "\u0917": ("gq",),     # ग़
-    "\u0918": ("gq",),     # घ़
-    "\u091a": ("ch",),     # च़
-    "\u091b": ("ch",),     # छ़
     "\u091c": ("z",),      # ज़
-    "\u091d": ("jh",),     # झ़
-    "\u091e": ("nj",),     # ञ़
-    "\u091f": ("tx",),     # ट़
-    "\u0920": ("txh",),    # ठ़
-    "\u0921": ("dx",),     # ड़
-    "\u0922": ("dxh",),    # ढ़
-    "\u0923": ("nx",),     # ण़
-    "\u0924": ("t",),      # त़
-    "\u0925": ("th",),     # थ़
-    "\u0926": ("d",),      # द़
-    "\u0927": ("dh",),     # ध़
-    "\u0928": ("n",),      # ऩ
-    "\u092a": ("p",),      # प़
-    "\u092b": ("ph",),     # फ़
-    "\u092c": ("b",),      # ब़
-    "\u092d": ("bh",),     # भ़
-    "\u092e": ("m",),      # म़
+    "\u0921": ("rr",),     # ड़
+    "\u0922": ("rrh",),    # ढ़
+    "\u092b": ("f",),      # फ़
     "\u092f": ("y",),      # य़
-    "\u0930": ("r",),      # ऱ
-    "\u0932": ("l",),      # ल़
-    "\u0933": ("lx",),     # ऴ
-    "\u0935": ("w",),      # व़
-    "\u0936": ("sh",),     # श़
-    "\u0937": ("sx",),     # ष़
-    "\u0938": ("s",),      # स़
-    "\u0939": ("h",),      # ह़
-    "\u0931": ("rx",),     # ऱ़
 }
 
 VIRAMA = "\u094d"      # DEVANAGARI SIGN VIRAMA
@@ -160,6 +147,13 @@ CANDRABINDU = "\u0901"  # DEVANAGARI SIGN CANDRABINDU
 NUKTA = "\u093c"       # DEVANAGARI SIGN NUKTA
 
 ZERO_WIDTH_CHARS = ("\u200c", "\u200d")
+
+# Standard Hindi sentence punctuation is normalized to the official Vachik
+# punctuation tokens before validation/G2P.
+_HINDI_PUNCTUATION_NORMALIZATION = {
+    "\u0964": ".",  # DEVANAGARI DANDA
+    "\u0965": ".",  # DEVANAGARI DOUBLE DANDA
+}
 
 
 def _is_hindi_char(ch: str) -> bool:
@@ -303,6 +297,8 @@ def normalize_hindi_text(text: str) -> str:
 
     for ch in ZERO_WIDTH_CHARS:
         text = text.replace(ch, "")
+    for src, dst in _HINDI_PUNCTUATION_NORMALIZATION.items():
+        text = text.replace(src, dst)
 
     text = unicodedata.normalize("NFC", text)
     text = re.sub(r"\s+", " ", text).strip()
@@ -358,33 +354,167 @@ def validate_hindi_text(text: str) -> str:
     return normalized
 
 
+HINDI_CONSONANT_PHONES = frozenset(
+    phone
+    for phones in list(CONSONANTS.values()) + list(NUKTA_MAP.values())
+    for phone in phones
+)
+
+# Official Viswam anusvara handling: a homorganic nasal before a
+# stop/affricate, otherwise the nasal-vowel phone "~".
+HOMORGANIC_HINDI: Dict[str, str] = {}
+for _nasal, _group in (
+    ("ng", "k kh g gh q x gq"),
+    ("nj", "c ch j jh z"),
+    ("nx", "tx txh dx dxh rr rrh"),
+    ("n", "t th d dh"),
+    ("m", "p ph b bh f"),
+):
+    for _consonant in _group.split():
+        HOMORGANIC_HINDI[_consonant] = _nasal
+
+
+def _hindi_nasal_phone(chars: Sequence[str], index: int) -> str:
+    for ch in chars[index + 1 :]:
+        if ch.isspace() or ch in ALLOWED_PUNCTUATION or ch in _HINDI_PUNCTUATION_NORMALIZATION:
+            return "~"
+        if ch in (VIRAMA, ANUSVARA, CANDRABINDU, VISARGA, NUKTA):
+            continue
+        if ch in VOWEL_SIGNS or ch in INDEPENDENT_VOWELS:
+            return "~"
+        if ch in CONSONANTS:
+            return HOMORGANIC_HINDI.get(CONSONANTS[ch][0], "~")
+    return "~"
+
+
+def _schwa_delete(phones: List[str], inherent: List[bool]) -> List[str]:
+    """Official Hindi schwa deletion (word-final, then medial VC_CV right-to-left).
+
+    Operates per word: spaces/punctuation/BOS/EOS are hard boundaries so
+    deletion never crosses word boundaries (matching official Vachik frontend).
+    """
+
+    alive = [True] * len(phones)
+
+    def is_boundary(index: int) -> bool:
+        return phones[index] in (BOS, EOS, SPACE) or phones[index] in ALLOWED_PUNCTUATION
+
+    def previous(index: int) -> int:
+        index -= 1
+        while index >= 0 and not is_boundary(index) and (
+            not alive[index] or phones[index] == "~"
+        ):
+            index -= 1
+        if index < 0 or is_boundary(index):
+            return -1
+        return index
+
+    def following(index: int) -> int:
+        index += 1
+        while index < len(phones) and not is_boundary(index) and (
+            not alive[index] or phones[index] == "~"
+        ):
+            index += 1
+        if index >= len(phones) or is_boundary(index):
+            return len(phones)
+        return index
+
+    vowel_indices = [i for i, phone in enumerate(phones) if phone in HINDI_VOWEL_PHONES]
+
+    # Group vowel indices by word (boundaries: space/punctuation/BOS/EOS).
+    groups: List[List[int]] = []
+    current: List[int] = []
+    for idx in vowel_indices:
+        if current and any(is_boundary(j) for j in range(current[-1] + 1, idx)):
+            groups.append(current)
+            current = []
+        current.append(idx)
+    if current:
+        groups.append(current)
+
+    for group in groups:
+        if len(group) <= 1:
+            continue
+        last = group[-1]
+        c1 = previous(last)
+        c0 = previous(c1) if c1 >= 0 else -1
+        glide = (
+            c1 >= 0
+            and c0 >= 0
+            and phones[c1] in HINDI_CONSONANT_PHONES
+            and phones[c0] in HINDI_CONSONANT_PHONES
+            and phones[c1] in ("y", "r", "w")
+        )
+        if inherent[last] and following(last) >= len(phones) and not glide:
+            alive[last] = False
+
+    # Medial schwa: VC_CV pattern, right-to-left within each word.
+    for group in groups:
+        for i in reversed(group[1:]):
+            if not (alive[i] and inherent[i]):
+                continue
+            c1 = previous(i)
+            v1 = previous(c1) if c1 >= 0 else -1
+            c2 = following(i)
+            v2 = following(c2) if c2 < len(phones) else len(phones)
+            if (
+                c1 >= 0
+                and phones[c1] in HINDI_CONSONANT_PHONES
+                and 0 <= v1 < len(phones)
+                and phones[v1] in HINDI_VOWEL_PHONES
+                and c2 < len(phones)
+                and phones[c2] in HINDI_CONSONANT_PHONES
+                and 0 <= v2 < len(phones)
+                and phones[v2] in HINDI_VOWEL_PHONES
+            ):
+                alive[i] = False
+
+    return [phone for phone, keep in zip(phones, alive) if keep]
+
+
+HINDI_VOWEL_PHONES = frozenset(
+    phone
+    for values in list(VOWEL_SIGNS.values()) + list(INDEPENDENT_VOWELS.values())
+    for phone in values
+)
+
+
 def text_to_hindi_phones(text: str) -> List[str]:
     """Convert Hindi (Devanagari) text to the official phone sequence."""
 
     normalized = validate_hindi_text(text)
     chars = list(normalized)
     phones: List[str] = [BOS]
+    inherent: List[bool] = [False]
     index = 0
+
+    def add(phone_values, is_inherent: bool = False) -> None:
+        phones.extend(phone_values)
+        inherent.extend([is_inherent] * len(phone_values))
 
     while index < len(chars):
         ch = chars[index]
 
         if ch.isspace():
-            if phones and phones[-1] not in (BOS, SPACE):
-                phones.append(SPACE)
+            if (
+                phones
+                and phones[-1] not in (BOS, SPACE)
+                and phones[-1] not in ALLOWED_PUNCTUATION
+            ):
+                add((SPACE,))
             index += 1
             continue
 
         if ch in ALLOWED_PUNCTUATION:
             if phones and phones[-1] == SPACE:
-                phones.pop()
+                phones.pop(); inherent.pop()
             if not phones or phones[-1] != ch:
-                phones.append(ch)
+                add((ch,))
             index += 1
             continue
 
         if ch in INDEPENDENT_VOWELS:
-            phones.extend(INDEPENDENT_VOWELS[ch])
+            add(INDEPENDENT_VOWELS[ch])
             index += 1
             continue
 
@@ -398,25 +528,31 @@ def text_to_hindi_phones(text: str) -> List[str]:
                 index += 1
             if nxt is not None and nxt in VOWEL_SIGNS:
                 index += 1
-                phones.append(nukta_base)
-                phones.extend(VOWEL_SIGNS[nxt])
+                add((nukta_base,))
+                add(VOWEL_SIGNS[nxt])
                 continue
             if nxt is not None and nxt == VIRAMA:
                 index += 1
-                phones.append(nukta_base)
+                add((nukta_base,))
                 continue
             # Standalone consonant: the Devanagari inherent vowel is 'a'.
-            phones.append(nukta_base)
-            phones.append(INDEPENDENT_VOWELS["\u0905"][0])
+            add((nukta_base,))
+            add((INDEPENDENT_VOWELS["\u0905"][0],), is_inherent=True)
             continue
 
-        if ch in (ANUSVARA, CANDRABINDU):
-            phones.append("~")
+        if ch == CANDRABINDU:
+            # Official Vachik keeps candrabindu as a nasal vowel, not homorganic.
+            add(("~",))
+            index += 1
+            continue
+
+        if ch == ANUSVARA:
+            add((_hindi_nasal_phone(chars, index),))
             index += 1
             continue
 
         if ch == VISARGA:
-            phones.append("h")
+            add(("h",))
             index += 1
             continue
 
@@ -441,10 +577,16 @@ def text_to_hindi_phones(text: str) -> List[str]:
         )
 
     if phones and phones[-1] == SPACE:
-        phones.pop()
+        phones.pop(); inherent.pop()
+
+    phones = _schwa_delete(phones, inherent)
 
     if len(phones) == 1:
         raise HindiG2PError("No speakable Hindi text found.")
+
+    # Match official Vachik: ensure a sentence-final punctuation token.
+    if phones[-1] not in ALLOWED_PUNCTUATION:
+        phones.append(".")
 
     phones.append(EOS)
     return phones

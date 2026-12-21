@@ -156,7 +156,7 @@ class TestTeluguG2P(unittest.TestCase):
     def test_known_words(self) -> None:
         cases = {
             "మీ": ["<bos>", "m", "ii", "<eos>"],
-            "రీఫండ్": ["<bos>", "r", "ii", "ph", "a", "~", "dx", "<eos>"],
+            "రీఫండ్": ["<bos>", "r", "ii", "ph", "a", "nx", "dx", "<eos>"],
             "ఖాతాలో": ["<bos>", "kh", "aa", "t", "aa", "l", "oo", "<eos>"],
             "ఐదు": ["<bos>", "ai", "d", "u", "<eos>"],
         }
@@ -177,7 +177,9 @@ class TestTeluguG2P(unittest.TestCase):
         self.assertEqual("<eos>", phones[-1])
         self.assertIn("k", phones)
         self.assertIn("s", phones)
-        self.assertIn("~", phones)
+        # Anusvara before a stop resolves to the homorganic nasal (official
+        # Viswam front end), not a bare nasal-vowel marker.
+        self.assertIn("m", phones)
 
     def test_punctuation_is_preserved_once(self) -> None:
         self.assertEqual(

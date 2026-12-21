@@ -61,9 +61,26 @@ class TestEnglishValidation(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_english_text(text)
 
-    def test_digits_rejected(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Digits are not supported"):
-            validate_english_text("Hello 123")
+    def test_digits_accepted_and_spoken(self) -> None:
+        validate_english_text("Hello 123")
+        self.assertEqual(
+            "Hello one hundred twenty three",
+            normalize_english_text("Hello 123"),
+        )
+        ids, phones = english_text_to_ids("Hello 123")
+        self.assertTrue(all(0 <= int(i) < 90 for i in ids))
+        self.assertIn("en_ə", phones)
+
+    def test_abbreviations_and_symbols_expanded(self) -> None:
+        normalized = normalize_english_text("e.g. 3 & 2 = 5, i.e. five")
+        self.assertIn("for example", normalized)
+        self.assertIn("that is", normalized)
+        self.assertIn(" and ", normalized)
+        self.assertIn(" equals ", normalized)
+
+    def test_ordinals_and_times_expanded(self) -> None:
+        self.assertEqual("the first item", normalize_english_text("the 1st item"))
+        self.assertEqual("at three thirty", normalize_english_text("at 3:30"))
 
     def test_latin_text_accepted(self) -> None:
         validate_english_text("Hello world.")

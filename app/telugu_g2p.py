@@ -377,6 +377,33 @@ def validate_telugu_text(text: str) -> str:
     return normalized
 
 
+# Homorganic nasal for a Telugu anusvara before a stop/affricate.  Matches the
+# official Viswam ``vachik`` front end; otherwise the anusvara is /m/.
+HOMORGANIC_TELUGU: Dict[str, str] = {}
+for _nasal, _group in (
+    ("ng", "k kh g gh q x gq"),
+    ("nj", "c ch j jh z"),
+    ("nx", "tx txh dx dxh rr rrh"),
+    ("n", "t th d dh"),
+    ("m", "p ph b bh f"),
+):
+    for _consonant in _group.split():
+        HOMORGANIC_TELUGU[_consonant] = _nasal
+
+
+def _telugu_nasal_phone(chars: Sequence[str], index: int) -> str:
+    """Resolve an anusvara using the official homorganic-nasal rule."""
+
+    for ch in chars[index + 1 :]:
+        if ch in IGNORED_COMBINING_MARKS or ch in (VIRAMA, ANUSVARA, CANDRABINDU, VISARGA):
+            continue
+        if ch in VOWEL_SIGNS or ch in INDEPENDENT_VOWELS:
+            return "m"
+        if ch in CONSONANTS:
+            return HOMORGANIC_TELUGU.get(CONSONANTS[ch][0], "m")
+    return "m"
+
+
 def _append_nasal_or_visarga(
     chars: Sequence[str],
     index: int,
@@ -392,7 +419,7 @@ def _append_nasal_or_visarga(
         if chars[index] == VISARGA:
             phones.append("h")
         else:
-            phones.append("~")
+            phones.append(_telugu_nasal_phone(chars, index))
         index += 1
     return index
 
@@ -412,7 +439,9 @@ def text_to_phones(text: str) -> List[str]:
         ch = chars[index]
 
         if ch.isspace():
-            if phones and phones[-1] not in (BOS, SPACE):
+            # The official front end does not emit a word-break after a
+            # punctuation token; the punctuation itself carries the pause.
+            if phones and phones[-1] not in (BOS, SPACE) and phones[-1] not in ALLOWED_PUNCTUATION:
                 phones.append(SPACE)
             index += 1
             continue
@@ -466,7 +495,7 @@ def text_to_phones(text: str) -> List[str]:
             continue
 
         if ch in (ANUSVARA, CANDRABINDU):
-            phones.append("~")
+            phones.append(_telugu_nasal_phone(chars, index))
             index += 1
             continue
 

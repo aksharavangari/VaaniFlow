@@ -63,7 +63,7 @@ class TestHindiNormalizationAndValidation(unittest.TestCase):
             validate_hindi_text("నమస్కారం")
 
     def test_unsupported_punctuation_rejected(self) -> None:
-        for text in ("नमस्ते;", "नमस्ते:", "नमस्ते।", "नमस्ते-"):
+        for text in ("नमस्ते;", "नमस्ते:", "नमस्ते-"):
             with self.subTest(text=text):
                 with self.assertRaisesRegex(HindiG2PError, "Unsupported punctuation"):
                     validate_hindi_text(text)
@@ -85,12 +85,13 @@ class TestHindiG2P(unittest.TestCase):
         cls.table = load_hindi_phone_table()
 
     def test_simple_sentence_phones_and_ids(self) -> None:
+        # Official Vachik adds a default sentence-final '.' when punctuation is absent.
         self.assertEqual(
-            ["<bos>", "n", "a", "m", "a", "s", "t", "e", "<eos>"],
+            ["<bos>", "n", "a", "m", "a", "s", "t", "ee", ".", "<eos>"],
             text_to_hindi_phones("नमस्ते"),
         )
         self.assertEqual(
-            [1, 42, 8, 47, 8, 54, 38, 14, 2],
+            [1, 42, 8, 47, 8, 54, 38, 15, 5, 2],
             text_to_hindi_token_ids("नमस्ते", self.table),
         )
 
@@ -110,14 +111,40 @@ class TestHindiG2P(unittest.TestCase):
 
     def test_punctuation_is_preserved_once(self) -> None:
         self.assertEqual(
-            ["<bos>", "n", "a", "m", "a", "s", "t", "e", ".", "<eos>"],
+            ["<bos>", "n", "a", "m", "a", "s", "t", "ee", ".", "<eos>"],
             text_to_hindi_phones("नमस्ते."),
         )
+
+    def test_danda_and_double_danda_normalized_to_period(self) -> None:
+        expected = text_to_hindi_phones("नमस्ते.")
+        for text in ("नमस्ते।", "नमस्ते॥", "नमस्ते ।", "नमस्ते ॥"):
+            with self.subTest(text=text):
+                self.assertEqual(expected, text_to_hindi_phones(text))
+                self.assertEqual(
+                    text_to_hindi_token_ids("नमस्ते.", self.table),
+                    text_to_hindi_token_ids(text, self.table),
+                )
+
+    def test_native_punctuation_hindi_sentences(self) -> None:
+        samples = [
+            "नमस्ते, कस्टमर केयर में आपका स्वागत है।",
+            "आपका रीफंड पाँच कार्य दिनों में खाते में जमा होगा॥",
+            "क्या आप मेरी बात सुन रहे हैं?",
+        ]
+        for text in samples:
+            with self.subTest(text=text):
+                normalized = validate_hindi_text(text)
+                self.assertNotIn("।", normalized)
+                self.assertNotIn("॥", normalized)
+                phones = text_to_hindi_phones(text)
+                self.assertEqual("<bos>", phones[0])
+                self.assertEqual("<eos>", phones[-1])
+                self.assertTrue(all(phone in self.table.phone_to_id for phone in phones))
 
     def test_consonant_cluster_with_matra(self) -> None:
         phones = text_to_hindi_phones("कस्टमर")
         self.assertEqual(
-            ["<bos>", "k", "a", "s", "tx", "a", "m", "a", "r", "a", "<eos>"],
+            ["<bos>", "k", "a", "s", "tx", "a", "m", "a", "r", ".", "<eos>"],
             phones,
         )
 
