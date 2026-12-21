@@ -51,13 +51,13 @@ class TestHealthAndStatic(unittest.TestCase):
         self.assertTrue(body["tts_ready"])
         self.assertEqual("", body["pending"])
 
-    def test_languages_telugu_and_hindi_enabled_english_disabled(self) -> None:
+    def test_languages_telugu_hindi_and_english_enabled(self) -> None:
         res = self.client.get("/api/languages")
         self.assertEqual(200, res.status_code)
         langs = {item["code"]: item for item in res.json()}
         self.assertTrue(langs["telugu"]["enabled"])
         self.assertTrue(langs["hindi"]["enabled"])
-        self.assertFalse(langs["english"]["enabled"])
+        self.assertTrue(langs["english"]["enabled"])
         self.assertEqual(
             "viswamaicoe/vachik-spanda-telugu-callcentre-5M",
             langs["telugu"]["model_id"],
@@ -66,6 +66,10 @@ class TestHealthAndStatic(unittest.TestCase):
             "viswamaicoe/vachik-spanda-hindi-5M",
             langs["hindi"]["model_id"],
         )
+        self.assertEqual(
+            "viswamaicoe/vachik-spanda-english-5M",
+            langs["english"]["model_id"],
+        )
 
     def test_frontend_has_player_and_download(self) -> None:
         page = self.client.get("/")
@@ -73,12 +77,15 @@ class TestHealthAndStatic(unittest.TestCase):
         html = page.text
         self.assertIn('id="player"', html)
         self.assertIn('id="download"', html)
+        self.assertIn('<option value="english">English</option>', html)
         script = self.client.get("/static/app.js")
         self.assertEqual(200, script.status_code)
         js = script.text
         self.assertIn("URL.createObjectURL", js)
         self.assertIn("downloadLink.href", js)
         self.assertIn('fetch("/api/tts"', js)
+        self.assertIn("function validateEnglishText", js)
+        self.assertIn('english: "vaaniflow-english.wav"', js)
 
 
 class TestSynthesisEndpoint(unittest.TestCase):
@@ -173,6 +180,35 @@ class TestSynthesisEndpoint(unittest.TestCase):
         self.assertGreater(duration, 2.0)
         self.assertLess(duration, 8.0)
 
+    def test_english_returns_wav_audio(self) -> None:
+        for text in (
+            "Hello, how are you?",
+            "Welcome to VaaniFlow.",
+            "This is an English text to speech test.",
+            "Good morning.",
+        ):
+            with self.subTest(text=text):
+                res = self.client.post(
+                    "/api/tts", json={"text": text, "language": "english"}
+                )
+                self.assertEqual(200, res.status_code, res.text)
+                self.assertEqual(
+                    "audio/wav", res.headers["content-type"].split(";")[0]
+                )
+                data = res.content
+                self.assertTrue(data.startswith(b"RIFF"))
+                self.assertEqual(b"WAVE", data[8:12])
+
+                channels, sample_width, sample_rate, audio = _parse_wav(data)
+                self.assertEqual(1, channels)
+                self.assertEqual(2, sample_width)
+                self.assertEqual(16000, sample_rate)
+                self.assertTrue(np.isfinite(audio).all())
+                self.assertGreater(float(np.abs(audio).max()), 0.05)
+                duration = audio.shape[0] / sample_rate
+                self.assertGreater(duration, 0.5)
+                self.assertLess(duration, 8.0)
+
     def test_telugu_hindi_telugu_sequential(self) -> None:
         telugu1 = self.client.post(
             "/api/tts", json={"text": "నమస్కారం.", "language": "telugu"}
@@ -214,9 +250,28 @@ class TestSynthesisEndpoint(unittest.TestCase):
         self.assertEqual(400, res.status_code)
         self.assertIn("Unsupported character", res.json()["detail"])
 
+    def test_hindi_native_danda_punctuation_accepted(self) -> None:
+        for text in (
+            "नमस्ते, कस्टमर केयर में आपका स्वागत है।",
+            "आपका रीफंड पाँच कार्य दिनों में खाते में जमा होगा॥",
+        ):
+            with self.subTest(text=text):
+                res = self.client.post(
+                    "/api/tts", json={"text": text, "language": "hindi"}
+                )
+                self.assertEqual(200, res.status_code, res.text)
+                self.assertEqual("audio/wav", res.headers["content-type"].split(";")[0])
+                data = res.content
+                self.assertTrue(data.startswith(b"RIFF"))
+                channels, sample_width, sample_rate, audio = _parse_wav(data)
+                self.assertEqual(1, channels)
+                self.assertEqual(2, sample_width)
+                self.assertEqual(16000, sample_rate)
+                self.assertGreater(float(np.abs(audio).max()), 0.05)
+
     def test_hindi_unsupported_punctuation_rejected(self) -> None:
         res = self.client.post(
-            "/api/tts", json={"text": "नमस्ते।", "language": "hindi"}
+            "/api/tts", json={"text": "नमस्ते;", "language": "hindi"}
         )
         self.assertEqual(400, res.status_code)
         self.assertIn("Unsupported punctuation", res.json()["detail"])
@@ -235,12 +290,12 @@ class TestSynthesisEndpoint(unittest.TestCase):
         self.assertEqual(400, res.status_code)
         self.assertIn("Unsupported language", res.json()["detail"])
 
-    def test_disabled_language_rejected(self) -> None:
+    def test_english_digits_are_spoken(self) -> None:
         res = self.client.post(
-            "/api/tts", json={"text": "Hello there.", "language": "english"}
+            "/api/tts", json={"text": "Hello 123.", "language": "english"}
         )
-        self.assertEqual(400, res.status_code)
-        self.assertIn("not enabled yet", res.json()["detail"])
+        self.assertEqual(200, res.status_code, res.text)
+        self.assertTrue(res.content.startswith(b"RIFF"))
 
     def test_missing_text_field_is_422(self) -> None:
         res = self.client.post("/api/tts", json={"language": "telugu"})
