@@ -66,6 +66,11 @@ EOS_ID = 2
 SPACE_ID = 3
 PUNCTUATION_IDS = frozenset({4, 5, 6, 7})
 
+# Natural English phrasing: a comma is a short breath, a full stop is longer,
+# and a question or exclamation gets a little more separation.  Values are in
+# 10 ms decoder frames, relative to the model's config ``pause_floor``.
+PUNCTUATION_PAUSE_EXTRA = {4: 0, 5: 3, 6: 4, 7: 4}
+
 # ``feat_sharpen`` records per-feature cepstral sharpening amounts, but the
 # official runtime is not published.  The public PiVo reference feeds decoder
 # features to the vocoder unchanged, and the official Telugu samples' loudness
@@ -74,10 +79,109 @@ PUNCTUATION_IDS = frozenset({4, 5, 6, 7})
 # the experimental ``one_plus`` mode is kept only for later listening tests.
 FEAT_SHARPEN_NONE = "none"
 FEAT_SHARPEN_ONE_PLUS = "one_plus"
+FEAT_SHARPEN_VAANIX_BLEND = "vaanix_blend"
+# The official Viswam ``vachik`` runtime applies a per-band sharpening with a
+# five-frame mean window to the first 18 decoder features.
+FEAT_SHARPEN_OFFICIAL = "official"
+
+# Sentinel used by public synthesis helpers: resolve the mode from the model's
+# processing policy.  Telugu/Hindi resolve to ``none``; English resolves to
+# ``vaanix_blend``.  Callers can still pass an explicit mode.
+FEAT_SHARPEN_AUTO = "auto"
+
+ENGLISH_MODEL_ID = "viswamaicoe/vachik-spanda-english-5M"
+ENGLISH_PHONE_COUNT = 90
+ENGLISH_SPOKEN_IDS = tuple(range(8, 88))
+ENGLISH_SKIP_IDS = tuple(range(1, 8))
+ENGLISH_STRESS_IDS = (88, 89)
+
+DURATION_VAANIFLOW = "vaaniflow"
+DURATION_VAANIX = "vaanix"
+
+PHASE_VAANIFLOW = "vaaniflow_phase"
+PHASE_VAANIX_ZEROS = "vaanix_zeros"
+
+PERIOD_VAANIFLOW = "vaaniflow_period"
+PERIOD_VAANIX = "vaanix_period"
+
+VOCODER_VAANIFLOW_CONTEXT = "vaaniflow_frame_context"
+VOCODER_VAANIX_FULL = "vaanix_full_conditioning"
 
 
 class OnnxEngineError(RuntimeError):
     """Raised when the model cannot be loaded or inference cannot proceed."""
+
+
+@dataclass(frozen=True)
+class EnglishPhoneTable:
+    """The official 90-phone English Vachik Spanda tokenizer inventory."""
+
+    phones: Tuple[str, ...]
+    phone_to_id: Mapping[str, int]
+    spoken_ids: Tuple[int, ...]
+    skip_ids: Tuple[int, ...]
+    stress_ids: Tuple[int, ...]
+
+    def id_for(self, phone: str) -> int:
+        try:
+            return self.phone_to_id[phone]
+        except KeyError as exc:
+            raise OnnxEngineError(
+                f"Phone {phone!r} is not present in the official English tokenizer."
+            ) from exc
+
+
+@dataclass(frozen=True)
+class ProcessingPolicy:
+    """Language-specific host-side DSP rules around the shared ONNX graphs."""
+
+    duration_mode: str
+    feat_sharpen_mode: str
+    apply_deemphasis: bool
+    peak_normalize: bool
+    enforce_pause_floor: bool
+    phase_mode: str
+    period_mode: str
+    vocoder_mode: str
+    # English-only intelligibility polish.  False for Telugu/Hindi so their
+    # waveform path stays byte-for-byte identical to the pre-English runtime.
+    english_polish: bool = False
+    # Conservative English-only artifact repair (localized de-click).  Disabled
+    # for Telugu/Hindi to keep their waveform path unchanged.
+    english_declick: bool = False
+
+
+# All three Spanda voices use the same official inference pipeline.  Values
+# such as pause_floor, edge_token_frames and feat_sharpen come from each
+# model's own config.json, so model-specific settings are preserved without
+# forcing incompatible host-side policies.
+VAANIFLOW_POLICY = ProcessingPolicy(
+    duration_mode=DURATION_VAANIFLOW,
+    feat_sharpen_mode=FEAT_SHARPEN_OFFICIAL,
+    apply_deemphasis=True,
+    peak_normalize=False,
+    enforce_pause_floor=True,
+    phase_mode=PHASE_VAANIFLOW,
+    period_mode=PERIOD_VAANIFLOW,
+    vocoder_mode=VOCODER_VAANIFLOW_CONTEXT,
+    english_polish=False,
+    english_declick=False,
+)
+
+# English uses the same official inference pipeline plus a conservative,
+# localized post-vocoder de-click repair for vocoder crackle artifacts.
+VAANIX_ENGLISH_POLICY = ProcessingPolicy(
+    duration_mode=DURATION_VAANIFLOW,
+    feat_sharpen_mode=FEAT_SHARPEN_OFFICIAL,
+    apply_deemphasis=True,
+    peak_normalize=False,
+    enforce_pause_floor=True,
+    phase_mode=PHASE_VAANIFLOW,
+    period_mode=PERIOD_VAANIFLOW,
+    vocoder_mode=VOCODER_VAANIFLOW_CONTEXT,
+    english_polish=False,
+    english_declick=True,
+)
 
 
 @dataclass(frozen=True)
@@ -211,15 +315,114 @@ class PreparedUtterance:
         return int(self.expanded.shape[1])
 
 
-def _telugu_token_ids(text: str, table: PhoneTable) -> List[int]:
+def _telugu_token_ids(
+    text: str, table: PhoneTable | EnglishPhoneTable
+) -> List[int]:
     """Default Telugu text-to-token adapter used by the engine."""
 
     return text_to_token_ids(text, table)
 
 
+def load_english_phone_table(path: str | Path) -> EnglishPhoneTable:
+    """Load and validate the official 90-phone English tokenizer inventory."""
+
+    import json
+
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise OnnxEngineError(f"Could not read the English tokenizer at {path}.") from exc
+    if not isinstance(data, dict):
+        raise OnnxEngineError("English tokenizer.json must contain a JSON object.")
+    if data.get("type") != "vachik-phones":
+        raise OnnxEngineError(
+            "Unsupported English tokenizer type; expected 'vachik-phones'."
+        )
+
+    raw_phones = data.get("phones")
+    if not isinstance(raw_phones, list) or not all(
+        isinstance(phone, str) for phone in raw_phones
+    ):
+        raise OnnxEngineError("English tokenizer.json has an invalid 'phones' list.")
+
+    phones = tuple(raw_phones)
+    if len(phones) != ENGLISH_PHONE_COUNT:
+        raise OnnxEngineError(
+            f"Expected {ENGLISH_PHONE_COUNT} English phones, found {len(phones)}."
+        )
+    if len(set(phones)) != len(phones):
+        raise OnnxEngineError("English tokenizer.json contains duplicate phone names.")
+
+    expected = {
+        PAD_ID: "<pad>",
+        BOS_ID: "<bos>",
+        EOS_ID: "<eos>",
+        SPACE_ID: "_",
+        4: ",",
+        5: ".",
+        6: "?",
+        7: "!",
+        88: "en_ˈ",
+        89: "en_ˌ",
+    }
+    for expected_id, phone in expected.items():
+        if phones[expected_id] != phone:
+            raise OnnxEngineError(
+                f"English phone {phone!r} has ID {phones[expected_id]!r}; "
+                f"expected {expected_id}."
+            )
+
+    spoken_ids = tuple(int(i) for i in data.get("spoken_ids", ()))
+    skip_ids = tuple(int(i) for i in data.get("skip_ids", ()))
+    if spoken_ids != ENGLISH_SPOKEN_IDS:
+        raise OnnxEngineError(
+            "Unexpected 'spoken_ids' in the official English tokenizer."
+        )
+    if skip_ids != ENGLISH_SKIP_IDS:
+        raise OnnxEngineError(
+            "Unexpected 'skip_ids' in the official English tokenizer."
+        )
+
+    # Cross-check the local G2P inventory against the downloaded official table.
+    from app.english_g2p import ENGLISH_PHONES as G2P_ENGLISH_PHONES
+
+    if tuple(G2P_ENGLISH_PHONES) != phones:
+        raise OnnxEngineError(
+            "English G2P phone inventory does not match the official tokenizer."
+        )
+
+    return EnglishPhoneTable(
+        phones=phones,
+        phone_to_id={phone: index for index, phone in enumerate(phones)},
+        spoken_ids=spoken_ids,
+        skip_ids=skip_ids,
+        stress_ids=ENGLISH_STRESS_IDS,
+    )
+
+
+def _load_phone_table_for_language(
+    path: str | Path, language: str
+) -> PhoneTable | EnglishPhoneTable:
+    """Load the correct validated tokenizer table for the model language."""
+
+    if language == "en":
+        return load_english_phone_table(path)
+    return load_phone_table(path)
+
+
+def _processing_policy(language: str) -> ProcessingPolicy:
+    """Return the host-side processing policy for ``language``."""
+
+    if language == "en":
+        return VAANIX_ENGLISH_POLICY
+    return VAANIFLOW_POLICY
+
+
 def _resolve_model_directory(
     directory: Optional[str | Path] = None,
     repo_id: str = TELUGU_MODEL_ID,
+    revision: Optional[str] = None,
 ) -> Path:
     """Locate the official model files in the Hugging Face cache.
 
@@ -230,13 +433,17 @@ def _resolve_model_directory(
     the Hindi or English Spanda model).
     """
 
+    if revision is None:
+        revision = os.environ.get("VAANIFLOW_MODEL_REVISION") or None
+
     if directory is not None:
-        root = Path(directory).expanduser()
+        candidates = [Path(directory).expanduser()]
     else:
         override = os.environ.get("VAANIFLOW_MODEL_DIR")
         if override:
-            root = Path(override).expanduser()
+            candidates = [Path(override).expanduser()]
         else:
+            candidates = []
             try:
                 from huggingface_hub import snapshot_download
             except ImportError as exc:  # pragma: no cover - dependency is pinned
@@ -244,27 +451,38 @@ def _resolve_model_directory(
                     "huggingface_hub is required to locate the official model files."
                 ) from exc
 
-            try:
-                root = Path(
-                    snapshot_download(
+            # ``snapshot_download`` can point at a stale, partially downloaded
+            # snapshot.  Collect every cached snapshot for this repository so a
+            # complete one can be selected below.
+            cache_root = Path(
+                os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface"))
+            ) / "hub"
+            repo_dir = cache_root / f"models--{repo_id.replace('/', '--')}"
+            snapshots = sorted(
+                (repo_dir / "snapshots").glob("*"), reverse=True
+            )
+            candidates.extend(snapshots)
+
+            for local_only in (True, False):
+                try:
+                    kwargs = dict(
                         repo_id=repo_id,
                         allow_patterns=list(MODEL_FILES),
-                        local_files_only=True,
+                        local_files_only=local_only,
                     )
-                )
-            except Exception:
-                try:
-                    root = Path(
-                        snapshot_download(
-                            repo_id=repo_id,
-                            allow_patterns=list(MODEL_FILES),
-                        )
-                    )
-                except Exception as exc:
-                    raise OnnxEngineError(
-                        f"Could not locate the official model files for {repo_id}. Run "
-                        "the Phase 1 download first or set VAANIFLOW_MODEL_DIR."
-                    ) from exc
+                    if revision:
+                        kwargs["revision"] = revision
+                    candidates.append(Path(snapshot_download(**kwargs)))
+                except Exception:
+                    continue
+
+    for candidate in candidates:
+        if all((candidate / name).is_file() for name in MODEL_FILES):
+            root = candidate
+            break
+    else:
+        # Report the most relevant incomplete directory for diagnostics.
+        root = candidates[0] if candidates else Path(directory or ".")
 
     missing = [name for name in MODEL_FILES if not (root / name).is_file()]
     if missing:
@@ -287,6 +505,23 @@ def _periods(features: np.ndarray) -> np.ndarray:
         .clip(32, 255)
         .astype(np.int64)
     )
+
+
+def _periods_vaanix(features: np.ndarray) -> np.ndarray:
+    """VaaniX English pitch-period formula from the FARGAN reference."""
+
+    features = np.asarray(features, dtype=np.float32)
+    if features.ndim != 2:
+        raise OnnxEngineError("VaaniX period estimation expects a [frames, dim] matrix.")
+    nb_bands = 18
+    if features.shape[1] <= nb_bands:
+        return np.full((1, features.shape[0]), 80, dtype=np.int64)
+
+    pitch_feature = features[:, nb_bands].astype(np.float64)
+    periods = np.floor(
+        0.5 + 256.0 / np.power(2.0, pitch_feature + 1.5)
+    ).astype(np.int64)
+    return np.clip(periods, 32, 255).reshape(1, -1)
 
 
 def phoneme_phase_features(
@@ -374,6 +609,26 @@ def write_wav(path: str | Path, audio: np.ndarray, sample_rate: int = 16000) -> 
     return path
 
 
+def peak_normalize(
+    audio: np.ndarray,
+    *,
+    threshold: float = 0.99,
+    target: float = 0.95,
+) -> np.ndarray:
+    """Scale audio down to ``target`` peak only when it exceeds ``threshold``."""
+
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim != 1:
+        raise OnnxEngineError("Peak normalization expects mono audio.")
+    if not np.isfinite(audio).all():
+        raise OnnxEngineError("Refusing to normalize non-finite audio.")
+
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak > threshold:
+        return (audio / peak * target).astype(np.float32)
+    return audio.astype(np.float32, copy=True)
+
+
 def apply_feat_sharpen(
     features: np.ndarray,
     feat_sharpen: np.ndarray,
@@ -382,11 +637,11 @@ def apply_feat_sharpen(
     """Apply the config's per-feature cepstral sharpening.
 
     ``feat_sharpen`` has a zero entry for the energy feature, pitch and pitch
-    correlation, so those are left untouched.  The exact official operation is
-    not published.  ``none`` reproduces the public PiVo reference runtime,
-    which feeds decoder features to the vocoder unchanged; ``one_plus`` scales
-    the nonzero coefficients by ``1 + amount``.  The default is ``none`` until
-    listening tests can confirm the official behaviour.
+    correlation, so those are left untouched.  ``none`` reproduces the public
+    PiVo reference runtime, which feeds decoder features to the vocoder
+    unchanged; ``one_plus`` scales the nonzero coefficients by ``1 + amount``;
+    ``vaanix_blend`` applies the sharpening blend used by the verified VaaniX
+    English inference path.
     """
 
     features = np.asarray(features, dtype=np.float32)
@@ -398,6 +653,44 @@ def apply_feat_sharpen(
         return features.astype(np.float32, copy=True)
     if mode == FEAT_SHARPEN_ONE_PLUS:
         return (features * (1.0 + sharpen)).astype(np.float32)
+    if mode == FEAT_SHARPEN_VAANIX_BLEND:
+        result = features.astype(np.float32, copy=True)
+        if features.shape[0] <= 2:
+            return result
+        kernel = np.array([0.25, 0.5, 0.25], dtype=np.float32)
+        for dimension in range(result.shape[1]):
+            amount = float(sharpen[dimension])
+            if amount <= 0.0:
+                continue
+            padded = np.pad(result[:, dimension], (1, 1), mode="edge")
+            smooth = (
+                kernel[0] * padded[:-2]
+                + kernel[1] * padded[1:-1]
+                + kernel[2] * padded[2:]
+            )
+            result[:, dimension] = (
+                result[:, dimension] + amount * (result[:, dimension] - smooth)
+            )
+        return result.astype(np.float32)
+    if mode == FEAT_SHARPEN_OFFICIAL:
+        source = features.astype(np.float32, copy=True)
+        result = source.copy()
+        count = min(18, result.shape[1], sharpen.shape[0])
+        if count == 0 or result.shape[0] <= 1:
+            return result
+        for index in range(result.shape[0]):
+            # The official runtime takes the five-frame window from the
+            # ORIGINAL decoder output, never from already-sharpened frames.
+            window = np.stack(
+                [
+                    source[min(max(index + offset, 0), result.shape[0] - 1)]
+                    for offset in (-2, -1, 0, 1, 2)
+                ]
+            )
+            result[index, :count] += sharpen[:count] * (
+                source[index, :count] - window[:, :count].mean(axis=0)
+            )
+        return result.astype(np.float32)
     raise OnnxEngineError(f"Unknown feature sharpening mode {mode!r}.")
 
 
@@ -409,7 +702,9 @@ class VachikOnnxEngine:
         model_dir: Optional[str | Path] = None,
         *,
         repo_id: str = TELUGU_MODEL_ID,
-        text_to_token_ids: Optional[Callable[[str, PhoneTable], List[int]]] = None,
+        text_to_token_ids: Optional[
+            Callable[[str, PhoneTable | EnglishPhoneTable], List[int]]
+        ] = None,
         threads: int = 1,
         chunk_frames: int = DEFAULT_DECODER_CHUNK_FRAMES,
     ) -> None:
@@ -429,9 +724,11 @@ class VachikOnnxEngine:
         self.model_dir = _resolve_model_directory(model_dir, repo_id)
         self.config = ModelConfig.from_dict(self._read_json("config.json"))
         self.language = self.config.language
-        self.phone_table: PhoneTable = load_phone_table(
-            self.model_dir / "tokenizer.json"
+        self.phone_table: PhoneTable | EnglishPhoneTable = _load_phone_table_for_language(
+            self.model_dir / "tokenizer.json", self.language
         )
+        self.processing_policy = _processing_policy(self.language)
+        self.stress_ids: Tuple[int, ...] = getattr(self.phone_table, "stress_ids", ())
         self.text_to_token_ids = text_to_token_ids or _telugu_token_ids
         self.chunk_frames = chunk_frames
 
@@ -439,14 +736,31 @@ class VachikOnnxEngine:
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
 
-        self.sessions = {
-            name: ort.InferenceSession(
+        # The Spanda graphs are int8 *weight-only* (int8 initializer +
+        # DequantizeLinear).  ORT's QDQ fusion would turn those into int8
+        # kernels that quantize the ACTIVATIONS too, introducing a per-step
+        # error that makes speech robotic.  The official Viswam runtime sets
+        # this flag; do the same for every graph that contains DequantizeLinear.
+        quantized = {}
+        for name in ("encoder", "decoder", "conditioning", "vocoder_step"):
+            data = (self.model_dir / f"{name}.onnx").read_bytes()
+            quantized[name] = b"DequantizeLinear" in data
+
+        self.sessions = {}
+        for name in ("encoder", "decoder", "conditioning", "vocoder_step"):
+            session_options = options
+            if quantized[name]:
+                session_options = ort.SessionOptions()
+                session_options.intra_op_num_threads = threads
+                session_options.inter_op_num_threads = 1
+                session_options.add_session_config_entry(
+                    "session.disable_quant_qdq", "1"
+                )
+            self.sessions[name] = ort.InferenceSession(
                 str(self.model_dir / f"{name}.onnx"),
-                sess_options=options,
+                sess_options=session_options,
                 providers=["CPUExecutionProvider"],
             )
-            for name in ("encoder", "decoder", "conditioning", "vocoder_step")
-        }
 
         self.samples_per_frame = self.config.sample_rate // FRAMES_PER_SECOND
         excitation_width = int(
@@ -626,7 +940,10 @@ class VachikOnnxEngine:
             )
 
         repeated = np.repeat(encoded[0], durations, axis=0)
-        phase = phoneme_phase_features(durations, self.config.max_token_frames)
+        if self.processing_policy.phase_mode == PHASE_VAANIX_ZEROS:
+            phase = np.zeros((repeated.shape[0], 4), dtype=np.float32)
+        else:
+            phase = phoneme_phase_features(durations, self.config.max_token_frames)
         if phase.shape[0] != repeated.shape[0]:
             raise OnnxEngineError("Phase features and expanded features disagree.")
         expanded = np.concatenate((repeated, phase), axis=-1)[None]
@@ -662,35 +979,76 @@ class VachikOnnxEngine:
         }.get(self.language, "Please enter some text to synthesize.")
 
     def _durations(self, tokens: np.ndarray, log_durations: np.ndarray) -> np.ndarray:
-        """Invert the log-duration predictor and apply the verified token rules.
+        """Invert the log-duration predictor using the model's policy."""
 
-        The published PiVo reference gives PAD, BOS and EOS zero frames, gives
-        every spoken phone at least one frame, and lets spaces and punctuation
-        keep whatever the model predicted.  Comparing this rule with all three
-        official Telugu sample durations matches within 0.13 s; applying
-        ``pause_floor`` as a per-token minimum would add roughly half a second
-        and contradicts those samples.  ``pause_floor`` is therefore kept as a
-        validated training/config value but is not used to inflate a single
-        utterance.  ``edge_token_frames`` only controls the edge-replicated
-        decoder context, which is always applied below.
+        if self.processing_policy.duration_mode == DURATION_VAANIX:
+            return self._durations_vaanix(tokens, log_durations)
+        return self._durations_vaaniflow(tokens, log_durations)
+
+    def _durations_vaaniflow(
+        self, tokens: np.ndarray, log_durations: np.ndarray
+    ) -> np.ndarray:
+        """Official Viswam ``vachik`` duration rules.
+
+        Matches ``OnnxVoice._durations``: expm1 inversion, exact spoken-id
+        membership, short pause tokens set to zero (not a pause floor), and
+        BOS/EOS kept when ``edge_token_frames`` is enabled in config.json.
         """
+
+        max_frames = self.config.max_token_frames
+        spoken = np.isin(tokens, self.phone_table.spoken_ids)
+        pause = (~spoken) & (tokens > 2)
 
         clipped = np.clip(
             np.asarray(log_durations, dtype=np.float32),
             0.0,
-            float(np.log1p(self.config.max_token_frames)),
+            float(np.log1p(max_frames)),
         )
         durations = np.rint(np.expm1(clipped)).astype(np.int64)
-        durations = np.clip(durations, 0, self.config.max_token_frames)
+        durations = np.clip(durations, 0, max_frames)
+        durations = np.where(spoken, np.maximum(durations, 1), durations)
 
-        spoken = tokens >= min(self.phone_table.spoken_ids)
-        durations = np.maximum(
-            durations, spoken.astype(np.int64)
+        if self.config.pause_floor:
+            durations = np.where(
+                pause & (durations < self.config.pause_floor), 0, durations
+            )
+
+        zero = tokens == PAD_ID
+        if not self.config.edge_token_frames:
+            zero = zero | (tokens == BOS_ID) | (tokens == EOS_ID)
+        return np.where(zero, 0, durations).astype(np.int64)
+
+    def _durations_vaanix(
+        self, tokens: np.ndarray, log_durations: np.ndarray
+    ) -> np.ndarray:
+        """VaaniX English duration rules verified against the reference path."""
+
+        durations = np.exp(np.asarray(log_durations, dtype=np.float32)).astype(
+            np.float32
         )
-        durations[tokens == PAD_ID] = 0
-        durations[tokens == BOS_ID] = 0
-        durations[tokens == EOS_ID] = 0
-        return durations
+        durations = np.round(durations).astype(np.int32)
+        durations = np.clip(durations, 1, self.config.max_token_frames)
+
+        # Stress markers are separate vocabulary entries outside spoken_ids;
+        # the reference path still gives them at least one frame via the global
+        # minimum.  Make that intent explicit for the 90-phone inventory.
+        for stress_id in self.stress_ids:
+            stress = tokens == stress_id
+            if stress.any():
+                durations[stress] = np.maximum(durations[stress], 1)
+
+        if self.processing_policy.enforce_pause_floor:
+            for punctuation_id in PUNCTUATION_IDS:
+                punctuation = tokens == punctuation_id
+                if punctuation.any():
+                    floor = self.config.pause_floor + PUNCTUATION_PAUSE_EXTRA[
+                        punctuation_id
+                    ]
+                    durations[punctuation] = np.maximum(
+                        durations[punctuation], floor
+                    )
+
+        return durations.astype(np.int64)
 
     def decode_features(self, prepared: PreparedUtterance) -> np.ndarray:
         """Run the causal decoder and return one 20-dim feature per frame."""
@@ -727,9 +1085,9 @@ class VachikOnnxEngine:
         self,
         features: np.ndarray,
         *,
-        sharpen_mode: str = FEAT_SHARPEN_NONE,
+        sharpen_mode: str = FEAT_SHARPEN_AUTO,
     ) -> np.ndarray:
-        """Run conditioning and the vocoder for every frame, then de-emphasise.
+        """Run conditioning and the vocoder for every frame.
 
         This mirrors the public PiVo reference runtime: each frame is conditioned
         on the previous, current and next frame (edges replicate the current
@@ -745,9 +1103,17 @@ class VachikOnnxEngine:
         if features.shape[0] < 1:
             raise OnnxEngineError("No features to synthesise.")
 
-        sharpened = apply_feat_sharpen(
-            features, self.config.feat_sharpen, mode=sharpen_mode
+        effective_sharpen_mode = (
+            self.processing_policy.feat_sharpen_mode
+            if sharpen_mode == FEAT_SHARPEN_AUTO
+            else sharpen_mode
         )
+        sharpened = apply_feat_sharpen(
+            features, self.config.feat_sharpen, mode=effective_sharpen_mode
+        )
+
+        if self.processing_policy.vocoder_mode == VOCODER_VAANIX_FULL:
+            return self._features_to_audio_vaanix(sharpened)
 
         state = {
             name: np.zeros(self._step_state_shapes[name], dtype=np.float32)
@@ -792,32 +1158,89 @@ class VachikOnnxEngine:
                 }
                 frame.append(result[0][0])
 
-            pcm, deemphasis_state = deemphasis(
-                np.concatenate(frame), deemphasis_state
-            )
+            if self.processing_policy.apply_deemphasis:
+                pcm, deemphasis_state = deemphasis(
+                    np.concatenate(frame), deemphasis_state
+                )
+            else:
+                pcm = np.concatenate(frame).astype(np.float32)
             output.append(pcm)
             previous = current
 
         return np.concatenate(output).astype(np.float32)
 
+    def _features_to_audio_vaanix(self, features: np.ndarray) -> np.ndarray:
+        """Run the VaaniX English vocoder path over the full feature sequence."""
+
+        feats = features.astype(np.float32)[None, :, :]
+        periods = _periods_vaanix(features)
+        conditioning = self.sessions["conditioning"].run(
+            None,
+            {"features": feats, "periods": periods.astype(np.int64)},
+        )[0]
+        steps_per_frame = conditioning.shape[-1] // 80
+        total_steps = conditioning.shape[1] * steps_per_frame
+
+        state = {
+            name: np.zeros(self._step_state_shapes[name], dtype=np.float32)
+            for name in self._step_state_names
+        }
+        audio_chunks: List[np.ndarray] = []
+        last_period = int(periods[0, 0])
+
+        for step in range(total_steps):
+            frame_index = step // steps_per_frame
+            subframe = step % steps_per_frame
+            conditioning_slice = conditioning[
+                :, frame_index, subframe * 80 : (subframe + 1) * 80
+            ].astype(np.float32)
+            result = self.sessions["vocoder_step"].run(
+                None,
+                {
+                    "conditioning": conditioning_slice,
+                    "period": np.array([last_period], dtype=np.int64),
+                    **state,
+                },
+            )
+            state = {
+                name: result[position + 1]
+                for position, name in enumerate(self._step_state_names)
+            }
+            audio_chunks.append(result[0][0])
+            if subframe == steps_per_frame - 1:
+                last_period = int(periods[0, frame_index])
+
+        return np.concatenate(audio_chunks).astype(np.float32)
+
     def synthesize(
         self,
         text: str,
         *,
-        sharpen_mode: str = FEAT_SHARPEN_NONE,
+        sharpen_mode: str = FEAT_SHARPEN_AUTO,
     ) -> np.ndarray:
         """Synthesize float32 mono audio at the model's sample rate."""
 
         prepared = self.encode(text)
         features = self.decode_features(prepared)
-        return self.features_to_audio(features, sharpen_mode=sharpen_mode)
+        audio = self.features_to_audio(features, sharpen_mode=sharpen_mode)
+        if self.processing_policy.english_declick:
+            from app.english_audio import repair_click_artifacts
+
+            audio = repair_click_artifacts(audio)
+        if self.processing_policy.peak_normalize:
+            audio = peak_normalize(audio)
+        if self.processing_policy.english_polish:
+            from app.english_audio import polish_english_audio
+
+            audio = polish_english_audio(audio, self.config.sample_rate)
+        return audio
 
     def synthesize_to_wav(
         self,
         text: str,
         path: str | Path,
         *,
-        sharpen_mode: str = FEAT_SHARPEN_NONE,
+        sharpen_mode: str = FEAT_SHARPEN_AUTO,
     ) -> Path:
         """Synthesize text and write a mono 16-bit PCM WAV."""
 
@@ -828,7 +1251,7 @@ class VachikOnnxEngine:
         self,
         text: str,
         *,
-        sharpen_mode: str = FEAT_SHARPEN_NONE,
+        sharpen_mode: str = FEAT_SHARPEN_AUTO,
     ) -> bytes:
         """Synthesize text and return mono 16-bit PCM WAV bytes."""
 

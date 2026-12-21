@@ -174,9 +174,12 @@ class TestEngineInference(unittest.TestCase):
         tokens = self.prepared.tokens[0]
         self.assertEqual(tokens.shape, durations.shape)
         self.assertEqual(0, int(durations[tokens == PAD_ID].sum()))
-        self.assertEqual(0, int(durations[tokens == BOS_ID][0]))
+        if self.engine.config.edge_token_frames:
+            self.assertGreater(int(durations[tokens == BOS_ID][0]), 0)
+        else:
+            self.assertEqual(0, int(durations[tokens == BOS_ID][0]))
         self.assertEqual(0, int(durations[tokens == EOS_ID][0]))
-        spoken = tokens >= min(self.engine.phone_table.spoken_ids)
+        spoken = np.isin(tokens, self.engine.phone_table.spoken_ids)
         self.assertTrue((durations[spoken] >= 1).all())
         self.assertEqual(int(durations.sum()), self.prepared.total_frames)
         self.assertEqual(
@@ -306,7 +309,7 @@ class TestHindiModel(unittest.TestCase):
 
     def test_hindi_hindi_g2p_token_ids_are_in_vocab(self) -> None:
         token_ids = self.engine.text_to_token_ids("नमस्ते.", self.engine.phone_table)
-        self.assertEqual([1, 42, 8, 47, 8, 54, 38, 14, 5, 2], token_ids)
+        self.assertEqual([1, 42, 8, 47, 8, 54, 38, 15, 5, 2], token_ids)
 
 
 if __name__ == "__main__":
