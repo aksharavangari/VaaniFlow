@@ -3,44 +3,218 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VaaniFlow — Telugu Text to Speech</title>
+  <title>VaaniFlow — Multilingual AI Text to Speech</title>
+  <meta name="description" content="VaaniFlow is a multilingual AI Text-to-Speech studio powered by Viswam AI for Telugu, Hindi, and English." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <main class="container">
-    <header>
-      <h1>VaaniFlow</h1>
-      <p class="subtitle">Give Every Text a Voice — Vachik Spanda Telugu 5M</p>
+  <div class="page-bg" aria-hidden="true">
+    <span class="glow glow-a"></span>
+    <span class="glow glow-b"></span>
+    <span class="grid-overlay"></span>
+  </div>
+
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="VaaniFlow home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="logoGrad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#8B5CF6"/>
+                <stop offset="1" stop-color="#6366F1"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="28" height="28" rx="9" fill="url(#logoGrad)" fill-opacity="0.18" stroke="url(#logoGrad)" stroke-width="1.2"/>
+            <rect x="7" y="13" width="2" height="6" rx="1" fill="#A78BFA"/>
+            <rect x="11" y="9" width="2" height="14" rx="1" fill="#C4B5FD"/>
+            <rect x="15" y="7" width="2" height="18" rx="1" fill="#E0E7FF"/>
+            <rect x="19" y="10" width="2" height="12" rx="1" fill="#C4B5FD"/>
+            <rect x="23" y="13" width="2" height="6" rx="1" fill="#A78BFA"/>
+          </svg>
+        </span>
+        <span class="brand-name">Vaani<span class="brand-accent">Flow</span></span>
+      </a>
+      <!-- Runtime status is checked in JS for health/error handling; no visible indicator. -->
     </header>
 
-    <section class="card">
-      <label for="language">Language</label>
-      <select id="language">
-        <option value="telugu" selected>Telugu</option>
-        <option value="hindi">Hindi</option>
-        <option value="english" disabled>English (Coming soon)</option>
-      </select>
+    <main class="main">
+      <section class="hero" aria-labelledby="heroTitle">
+        <p class="eyebrow">
+          <span class="eyebrow-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 1.5a.5.5 0 0 1 .5.5v1.1a4.9 4.9 0 0 1 3.9 3.9h1.1a.5.5 0 0 1 0 1h-1.1a4.9 4.9 0 0 1-3.9 3.9v1.1a.5.5 0 0 1-1 0V11.9A4.9 4.9 0 0 1 3.6 8H2.5a.5.5 0 0 1 0-1h1.1a4.9 4.9 0 0 1 3.9-3.9V2a.5.5 0 0 1 .5-.5Zm0 2.5A3.5 3.5 0 1 0 8 11 3.5 3.5 0 0 0 8 4Z"/></svg>
+          </span>
+          AI Voice Studio
+        </p>
+        <h1 id="heroTitle" class="hero-title">Give Every Text <span class="gradient-text">a Voice.</span></h1>
+        <p class="hero-subtitle">Natural multilingual speech for Telugu, Hindi, and English — powered by Viswam AI. Enter text, generate speech, and download WAV audio in your browser.</p>
+      </section>
 
-      <label for="text">Text</label>
-      <p class="helper" id="textHelper">Use Telugu script. Write numbers, dates and amounts as Telugu words.</p>
-      <textarea id="text" rows="6" placeholder="తెలుగులో వచనాన్ని ఇక్కడ నమోదు చేయండి..."></textarea>
+      <div class="studio-grid">
+        <section class="panel composer-panel" aria-labelledby="composerTitle">
+          <div class="panel-header">
+            <div>
+              <h2 id="composerTitle" class="panel-title">Text to speech</h2>
+            </div>
+          </div>
 
-      <button id="generate" type="button">Generate Speech</button>
+          <div class="field-group">
+            <div class="field-label-row">
+              <span class="field-label" id="languageLabel">Language</span>
+              <span class="field-hint">Choose a language</span>
+            </div>
 
-      <div id="status" class="status" aria-live="polite"></div>
-    </section>
+            <!-- Accessible select kept for compatibility/app logic; visually enhanced by language cards -->
+            <div class="select-wrap sr-only-select">
+              <label class="sr-only" for="language">Language</label>
+              <select id="language" aria-labelledby="languageLabel">
+                <option value="telugu" selected>Telugu</option>
+                <option value="hindi">Hindi</option>
+                <option value="english">English</option>
+              </select>
+            </div>
 
-    <section class="card">
-      <h2>Audio Player</h2>
-      <audio id="player" controls></audio>
-      <a id="download" class="download" href="#" download="vaaniflow.wav" hidden>Download WAV</a>
-    </section>
+            <div class="language-cards" role="radiogroup" aria-labelledby="languageLabel">
+              <button type="button" class="lang-card is-selected" data-lang="telugu" role="radio" aria-checked="true">
+                <span class="lang-card-top">
+                  <span class="lang-native">తెలుగు</span>
+                  <span class="lang-check" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor"/><path d="M5.2 8.2 7 10l3.8-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                </span>
+                <span class="lang-name">Telugu</span>
+              </button>
+              <button type="button" class="lang-card" data-lang="hindi" role="radio" aria-checked="false">
+                <span class="lang-card-top">
+                  <span class="lang-native">हिन्दी</span>
+                  <span class="lang-check" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor"/><path d="M5.2 8.2 7 10l3.8-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                </span>
+                <span class="lang-name">Hindi</span>
+              </button>
+              <button type="button" class="lang-card" data-lang="english" role="radio" aria-checked="false">
+                <span class="lang-card-top">
+                  <span class="lang-native">English</span>
+                  <span class="lang-check" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor"/><path d="M5.2 8.2 7 10l3.8-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
 
-    <footer>
-      <p>Telugu and Hindi Spanda 5M models run locally on the official ONNX graphs (CPU).</p>
-      <p>English will be enabled after its model is integrated and verified.</p>
+          <div class="field-group">
+            <div class="field-label-row">
+              <label class="field-label" for="text">Your text</label>
+              <div class="field-actions">
+                <span class="char-count" id="charCount">0 chars</span>
+                <button type="button" class="ghost-btn" id="clearText" aria-label="Clear text">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4 4 12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                  Clear
+                </button>
+              </div>
+            </div>
+            <p class="helper" id="textHelper">Use Telugu script. Write numbers, dates and amounts as Telugu words.</p>
+            <div class="textarea-wrap">
+              <textarea id="text" rows="7" maxlength="500" placeholder="తెలుగులో వచనాన్ని ఇక్కడ నమోదు చేయండి..." spellcheck="false"></textarea>
+              <div class="textarea-glow" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div class="composer-actions">
+            <button id="generate" type="button" class="primary-btn">
+              <span class="btn-icon" aria-hidden="true">
+                <svg class="icon-spark" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 2.5v3M10 14.5v3M4.2 5.2l2.1 2.1M13.7 14.7l2.1 2.1M2.5 10h3M14.5 10h3M4.2 14.8l2.1-2.1M13.7 5.3l2.1-2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10" cy="10" r="2.5" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.2"/></svg>
+                <svg class="icon-spinner" viewBox="0 0 20 20" width="18" height="18" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-opacity="0.25" stroke-width="2"/><path d="M10 3a7 7 0 0 1 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <span class="btn-label">Generate Speech</span>
+            </button>
+          </div>
+
+          <div id="status" class="status" aria-live="polite"></div>
+        </section>
+
+        <section class="panel player-panel" aria-labelledby="playerTitle">
+          <div class="panel-header">
+            <div>
+              <h2 id="playerTitle" class="panel-title">Audio player</h2>
+            </div>
+            <span class="quality-badge" id="audioMeta">16 kHz WAV</span>
+          </div>
+
+          <div class="player-shell">
+            <div class="waveform-wrap" id="waveformWrap">
+              <canvas id="waveform" class="waveform" height="160" aria-label="Audio waveform visualization" role="img"></canvas>
+              <div class="waveform-empty" id="waveformEmpty">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span>Generate speech to see the waveform</span>
+              </div>
+            </div>
+
+            <!-- Native audio kept for compatibility and real playback; custom controls drive it -->
+            <audio id="player" preload="metadata"></audio>
+
+            <div class="player-controls">
+              <button type="button" class="play-btn" id="playPause" aria-label="Play audio" disabled>
+                <svg class="icon-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 6.5v11l9-5.5L8 6.5Z"/></svg>
+                <svg class="icon-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 6h2.5v12H8V6Zm5.5 0H16v12h-2.5V6Z"/></svg>
+              </button>
+
+              <div class="progress-block">
+                <label class="sr-only" for="seek">Seek audio position</label>
+                <input type="range" id="seek" class="seek" min="0" max="1000" value="0" step="1" disabled />
+                <div class="time-row">
+                  <span id="currentTime">0:00</span>
+                  <span id="duration">0:00</span>
+                </div>
+              </div>
+
+              <div class="volume-block">
+                <button type="button" class="icon-btn" id="muteBtn" aria-label="Mute audio" disabled>
+                  <svg class="icon-vol" viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M4 9v6h3.2L11 19V5L7.2 9H4Z" fill="currentColor"/><path d="M14.5 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <svg class="icon-muted" viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M4 9v6h3.2L11 19V5L7.2 9H4Z" fill="currentColor"/><path d="m15 9 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </button>
+                <label class="sr-only" for="volume">Volume</label>
+                <input type="range" id="volume" class="volume" min="0" max="100" value="90" />
+              </div>
+            </div>
+          </div>
+
+          <div class="download-row">
+            <a id="download" class="download-btn disabled" href="#" download="vaaniflow-telugu.wav" aria-disabled="true">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M10 2.5v9m0 0 3-3m-3 3-3-3M4 14.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Download WAV
+            </a>
+            <p class="download-note">High-quality 16-bit PCM audio</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand">
+        <span class="footer-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="3" y="10" width="1.8" height="4" rx="0.9" fill="currentColor"/><rect x="7" y="7" width="1.8" height="10" rx="0.9" fill="currentColor"/><rect x="11" y="5" width="1.8" height="14" rx="0.9" fill="currentColor"/><rect x="15" y="7" width="1.8" height="10" rx="0.9" fill="currentColor"/><rect x="19" y="10" width="1.8" height="4" rx="0.9" fill="currentColor"/></svg>
+        </span>
+        <span>VaaniFlow</span>
+      </div>
+      <p class="footer-copy">Multilingual speech synthesis powered by Viswam AI Spanda models. When using this hosted demo, text is sent to the server for inference and generated audio is returned to your browser.</p>
+      <div class="footer-tags">
+        <span class="footer-tag">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M2 8h2l1.5 4L8 3l2.5 9L12 8h2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Viswam AI models
+        </span>
+        <span class="footer-tag">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M3 5.5h10v6H3z" stroke="currentColor" stroke-width="1.1"/><path d="M5 4v1.5M11 4v1.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+          Up to 500 characters
+        </span>
+      </div>
     </footer>
-  </main>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>
