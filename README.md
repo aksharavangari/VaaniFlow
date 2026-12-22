@@ -4,6 +4,12 @@
 
 VaaniFlow is a multilingual AI Text-to-Speech web application powered by official Viswam AI Vachik Spanda ONNX models. It supports Telugu, Hindi, and English speech generation with a FastAPI backend and a browser UI for playback and WAV download.
 
+## Live Demo
+
+**[https://vaaniflow-iccf.onrender.com](https://vaaniflow-iccf.onrender.com)**
+
+> **Note:** This demo is hosted on Render free hosting. The service may take 30-60 seconds to wake up on the first visit (cold-start delay). After it wakes up, speech generation works normally.
+
 ## Features
 
 - Multilingual TTS: **Telugu**, **Hindi**, **English**
